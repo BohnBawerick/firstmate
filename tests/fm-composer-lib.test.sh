@@ -689,6 +689,26 @@ test_matrix_omp_status_row_bounds_bare_composer() {
   pass "matrix: omp's status row bounds the bare composer's wrap region"
 }
 
+test_matrix_omp_19_slash_separated_status_row() {
+  # Rows captured from idle omp 19.6.0 panes after a turn, with
+  # `statusLine.separator: slash`: 120 columns, then 46 columns where the status
+  # row has no context cell and only the identity cell can mark it.
+  local row typed
+  for row in \
+    ' π / ◒ GPT-5.5 / 🗑️ …/uslash/proj/fm-omp-19-status-row-draft / ⑂ master / ◫ 1.0%/1.1M ⟲' \
+    ' 󰵗  󰪣 GPT-5.5   …/nslash/proj/fm-omp-19-status-row-draft   master   1.0%/1.1M 󰁨' \
+    ' π / ◒ GPT-5.5 / 🗑️ …raft / ⑂ master' \
+    ' 󰵗  󰪣 GPT-5.5   …draft   master'; do
+    assert_screen "idle omp 19.6.0 '$row'" empty "$CAPS_STYLED" $'transcript line\n\n❯\n'"$row"
+    assert_screen "idle omp 19.6.0 plain '$row'" empty "$CAPS_PLAIN" $'transcript line\n\n❯\n'"$row"
+  done
+  typed=$'transcript line\n\n❯ please run the suite and then\nfix / tests before pushing'
+  assert_screen "wrapped typed text with a slash stays pending" pending "$CAPS_TMUX" "$typed" 3
+  typed=$'transcript line\n\n❯ document the constants in the order\npi / e / phi with one example each'
+  assert_screen "wrapped typed text opening 'pi /' stays pending" pending "$CAPS_TMUX" "$typed" 3
+  pass "matrix: omp 19.6.0's slash-separated status row bounds the bare composer"
+}
+
 # codex_cell <grey> <glyph>: one codex 0.154 starfield cell exactly as the
 # harness draws it - a truecolor grey foreground, the composer's grey
 # background, the braille glyph, then a reset.
@@ -1836,6 +1856,7 @@ test_matrix_cursor_reverse_video_placeholder_remnant
 test_matrix_cursor_fully_dim_placeholder
 test_matrix_herdr_halfblock_rule_bounds_bare_wrap
 test_matrix_omp_status_row_bounds_bare_composer
+test_matrix_omp_19_slash_separated_status_row
 test_matrix_codex_idle_starfield_furniture
 test_matrix_pi_separated_needs_identity
 test_matrix_agy_separated_shell_prompt

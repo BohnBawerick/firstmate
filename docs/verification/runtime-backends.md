@@ -3639,6 +3639,18 @@ Before the status-row rule the shared classifier folded that row into the bare c
 After the rule, the same live Herdr capture read `empty`, a steer's doorbell landed, and the worker opened a turn on it.
 `tests/fm-composer-lib.test.sh` pins the unicode idle row, the nerd-preset idle row, the busy spinner row, and typed text over the same fixture in both locales.
 
+Verified on 2026-12-14 against omp 19.6.0 (`/usr/bin/omp`, Linux x86_64) in panes on a private tmux 3.8 socket, with the tracked worker overlay and a model provider pointed at a closed local port, so no model tokens were spent.
+The default status separator is still the middle dot, and `statusLine.separator: slash` draws `/` under the unicode preset and U+E0BB under nerd:
+
+```text
+ π / ◒ GPT-5.5 / 🗑️ …raft / ⑂ master
+```
+
+At 46 columns the row has no context cell.
+After an aborted turn, `tmux capture-pane -p -e` screens with the slash separator at 120 and 46 columns, classified by `fm_composer_classify_screen` under the Herdr capability profile (`styled=1 cursor=0 identity=0`), read `pending` before the slash rule and `empty` after it; no live Herdr pane was driven.
+A session with no submitted prompt also draws `⇧⇥ to change thinking effort` on the composer row, which still reads `pending`.
+`tests/fm-composer-lib.test.sh` pins the four captured slash rows.
+
 ### Busy state and lifecycle
 
 | Fact | Observed |
