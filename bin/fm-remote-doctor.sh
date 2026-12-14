@@ -72,8 +72,10 @@
 # because launchd can restart that server and a mate can create a pane in it at
 # any moment; it only records ownership and starts a stopped server, and
 # reports everything else as an operator action. It may adopt a legacy owner
-# only when its launch-agent guard proves the current root, and that adoption
-# writes metadata without restarting the service. It also writes and reloads
+# only when its launch-agent guard proves the current root (darwin) or, off
+# darwin, when the running server's own launch environment shows this root's
+# remote job started it; that adoption writes metadata without restarting the
+# service. It also writes and reloads
 # the owned Aqua agents,
 # starts the Linux workers where no Aqua agent applies, starts a persistent rex
 # server when that backend needs one and none answers, recreates the entrypoint
@@ -335,6 +337,39 @@ herdr_server_birth() {
   fi
   birth=$(fm_remote_herdr_owner_birth "$owner")
   printf '%s %s\n' "$birth" "$owner"
+}
+
+# Off darwin no launch-agent guard stands in for a missing owner record, so a
+# running server without one is adopted only when the herdr process holding
+# its socket was started by this code root's remote job
+# (fm_remote_herdr_process_launch_root). Sets HERDR_OWNER_ROOT on proof;
+# otherwise leaves it empty and explains why in HERDR_OWNER_GAP and
+# HERDR_OWNER_GAP_ACTION. darwin keeps its guard and Aqua-birth proofs only.
+HERDR_OWNER_GAP=
+HERDR_OWNER_GAP_ACTION=
+herdr_prove_started_owner() {
+  local socket owner rc=0 root
+  HERDR_OWNER_GAP=
+  HERDR_OWNER_GAP_ACTION=
+  [ "$PLATFORM" != darwin ] || return 1
+  [ -z "$HERDR_OWNER_ROOT" ] || return 0
+  [ ! -e "$HERDR_OWNER_FILE" ] && [ ! -L "$HERDR_OWNER_FILE" ] || return 1
+  socket=$(herdr_server_status_json | jq -r '.server.socket // empty' 2>/dev/null) || socket=
+  owner=$(fm_remote_herdr_socket_owner "$socket" proc) || rc=$?
+  if [ "$rc" -eq 2 ]; then
+    HERDR_OWNER_GAP="session $HERDR_SESSION_NAME is running without an owner record, and neither lsof nor /proc/net/unix can show which herdr process holds its socket, so its Firstmate code-root owner cannot be proven; leaving the legacy service untouched"
+    HERDR_OWNER_GAP_ACTION="install lsof on that account, then rerun this command"
+    return 1
+  fi
+  [ -n "$owner" ] || return 1
+  root=$(fm_remote_herdr_process_launch_root "$owner")
+  [ -n "$root" ] || return 1
+  if [ "$root" != "$FM_ROOT" ]; then
+    HERDR_OWNER_GAP="session $HERDR_SESSION_NAME is running without an owner record and its server (pid $owner) was started by code root $root, not $FM_ROOT; leaving it untouched"
+    HERDR_OWNER_GAP_ACTION="run 'fm-remote-doctor.sh --fix' through code root $root to record its ownership, which gives this code root its own session"
+    return 1
+  fi
+  HERDR_OWNER_ROOT=$FM_ROOT
 }
 
 # On darwin the session is ready only when its server was born in the Aqua
@@ -963,14 +998,20 @@ check_herdr_server() {
     return 0
   fi
   if herdr_server_running; then
+    herdr_prove_started_owner || true
     if [ -z "$HERDR_OWNER_ROOT" ]; then
+      if [ -n "$HERDR_OWNER_GAP" ]; then
+        record herdr-server "human: $HERDR_OWNER_GAP" "$HERDR_OWNER_GAP_ACTION"
+        return 0
+      fi
       record herdr-server "human: session $HERDR_SESSION_NAME is running but its Firstmate code-root owner cannot be proven; leaving the legacy service untouched" \
         "identify the code root that owns this Herdr service before attempting a repair"
       return 0
     fi
-    # A legacy service is adopted only when its launch-agent guard proves this
-    # code root owns it, and adoption is its own metadata-only gap so it never
-    # queues a reload or restart of the running server.
+    # A legacy service is adopted only when its launch-agent guard (darwin) or
+    # its server's launch environment (elsewhere) proves this code root owns
+    # it, and adoption is its own metadata-only gap so it never queues a
+    # reload or restart of the running server.
     if [ ! -e "$HERDR_OWNER_FILE" ] && [ ! -L "$HERDR_OWNER_FILE" ] && [ "$HERDR_OWNER_ROOT" = "$FM_ROOT" ]; then
       record herdr-owner "fixable: session $HERDR_SESSION_NAME is proven to belong to $FM_ROOT but still needs its durable owner record" \
         "rerun this command with --fix to record ownership without restarting the server"

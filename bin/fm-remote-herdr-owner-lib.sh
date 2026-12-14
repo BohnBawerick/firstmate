@@ -20,18 +20,30 @@
 # evidence for every marker read here.
 #
 # Functions:
-#   fm_remote_herdr_socket_owner <socket-path>
+#   fm_remote_herdr_socket_owner <socket-path> [proc]
 #     Prints the pid of the herdr process that holds <socket-path>, or nothing
 #     when no herdr process does. Reads `lsof -U -a -c herdr -F pn`; on macOS
 #     `pgrep -f` cannot see the herdr server's argv, so lsof is the owner
-#     source. When several herdr processes list the path, the one whose argv
-#     runs `server` wins. Returns 2, printing nothing, when lsof does not
-#     resolve; the caller decides what an unprovable owner means.
+#     source. With `proc`, a caller on a Linux host without lsof gets the same
+#     selection from /proc: the socket's inode in /proc/net/unix matched
+#     against the socket descriptors of processes whose command name starts
+#     with herdr. When several herdr processes list the path, the one whose
+#     argv runs `server` wins. Returns 2, printing nothing, when no permitted
+#     source resolves; the caller decides what an unprovable owner means.
 #   fm_remote_herdr_process_env <pid>
 #     Prints the process environment as NAME=VALUE lines: `ps -Eww` on darwin
 #     (own-uid processes only, and macOS hides the environment of Apple
 #     platform binaries such as /bin/sleep even from the same user; a herdr
 #     server is never one), /proc/<pid>/environ elsewhere.
+#   fm_remote_herdr_process_launch_root <pid>
+#     Prints the Firstmate code root whose remote job started <pid>, or
+#     nothing when that cannot be shown. Every remote job runs under env -i
+#     with FM_REMOTE_JOB_ACTIVE=1 and a PATH whose first entry is <root>/bin
+#     (bin/fm-remote-job-lib.sh, fm_remote_job_build_child_path), and a herdr
+#     server such a job starts keeps that environment. Both markers must be
+#     present and the first PATH entry must be an absolute path ending in
+#     /bin. This is ownership evidence only: it says nothing about the audit
+#     session a process was born into, so it never replaces the birth test.
 #   fm_remote_herdr_process_ancestry <pid>
 #     Prints "<pid> <command>" for <pid> and each ancestor up to pid 1.
 #   fm_remote_herdr_owner_birth <pid>
@@ -50,10 +62,49 @@
 #     Aqua: a server that cannot prove its birth is treated like a foreign one,
 #     because leaving it in place silently reproduces the keychain failure.
 
-fm_remote_herdr_socket_owner() { # <socket-path>
-  local socket=$1 real pid='' line candidates='' candidate cmd
+# Prints lsof's "p<pid>" / "n<path>" field lines for the unix sockets herdr
+# processes hold, from lsof or, without it and only when [proc] allows, from
+# /proc.
+fm_remote_herdr_socket_holders() { # [proc]
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -U -a -c herdr -F pn 2>/dev/null
+    return 0
+  fi
+  [ "${1:-}" != proc ] || fm_remote_herdr_proc_socket_holders
+}
+
+# /proc/net/unix lists "Num RefCount Protocol Flags Type St Inode [Path]"; a
+# path may contain spaces, so it is everything after the seventh field.
+fm_remote_herdr_proc_socket_holders() {
+  local paths dir comm fd link inode path
+  paths=$(awk 'NR > 1 && NF >= 8 {
+      p = $0
+      for (i = 1; i <= 7; i++) sub(/^[ \t]*[^ \t]+/, "", p)
+      sub(/^[ \t]+/, "", p)
+      print $7 "\t" p
+    }' /proc/net/unix 2>/dev/null) || return 0
+  [ -n "$paths" ] || return 0
+  for dir in /proc/[0-9]*; do
+    comm=$(cat "$dir/comm" 2>/dev/null) || continue
+    case "$comm" in herdr*) ;; *) continue ;; esac
+    printf 'p%s\n' "${dir#/proc/}"
+    for fd in "$dir"/fd/*; do
+      link=$(readlink "$fd" 2>/dev/null) || continue
+      case "$link" in 'socket:['*']') ;; *) continue ;; esac
+      inode=${link#socket:[}
+      inode=${inode%]}
+      path=$(printf '%s\n' "$paths" | awk -F '\t' -v inode="$inode" '$1 == inode { sub(/^[^\t]*\t/, ""); print; exit }')
+      [ -z "$path" ] || printf 'n%s\n' "$path"
+    done
+  done
+}
+
+fm_remote_herdr_socket_owner() { # <socket-path> [proc]
+  local socket=$1 source=${2:-} real pid='' line candidates='' candidate cmd
   [ -n "$socket" ] || return 1
-  command -v lsof >/dev/null 2>&1 || return 2
+  if ! command -v lsof >/dev/null 2>&1; then
+    [ "$source" = proc ] && [ -r /proc/net/unix ] || return 2
+  fi
   real=$(CDPATH='' cd -- "$(dirname "$socket")" 2>/dev/null && printf '%s/%s' "$(pwd -P)" "$(basename "$socket")") || real=$socket
   while IFS= read -r line; do
     case "$line" in
@@ -65,7 +116,7 @@ fm_remote_herdr_socket_owner() { # <socket-path>
         esac
         ;;
     esac
-  done < <(lsof -U -a -c herdr -F pn 2>/dev/null)
+  done < <(fm_remote_herdr_socket_holders "$source")
   [ -n "$candidates" ] || return 0
   while IFS= read -r candidate; do
     [ -n "$candidate" ] || continue
@@ -85,6 +136,17 @@ fm_remote_herdr_process_env() { # <pid>
     return 0
   fi
   ps -Eww -o command= -p "$pid" 2>/dev/null | tr ' ' '\n' | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' || true
+}
+
+fm_remote_herdr_process_launch_root() { # <pid>
+  local env path_line first
+  env=$(fm_remote_herdr_process_env "$1") || return 0
+  printf '%s\n' "$env" | grep -q -E '^FM_REMOTE_JOB_ACTIVE=1$' || return 0
+  path_line=$(printf '%s\n' "$env" | grep -E '^PATH=' | head -1 || true)
+  [ -n "$path_line" ] || return 0
+  first=${path_line#PATH=}
+  first=${first%%:*}
+  case "$first" in /?*/bin) printf '%s\n' "${first%/bin}" ;; esac
 }
 
 fm_remote_herdr_process_ancestry() { # <pid>

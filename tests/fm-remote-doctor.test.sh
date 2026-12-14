@@ -32,12 +32,14 @@ GUARD="$ROOT/bin/fm-remote-herdr-guard.sh"
 
 # A fixture must be able to present a host with NO herdr, so the doctor never
 # sees the runner's own PATH. Only the two required tools are re-exposed, by
-# symlink, alongside system helpers with any installed Herdr binary excluded.
+# symlink, alongside system helpers with any installed Herdr or harness binary
+# excluded, so only the harnesses a case installs can satisfy the harness check.
 TOOLS="$TMP_ROOT/tools"
 mkdir -p "$TOOLS"
 ln -sf "$(command -v git)" "$TOOLS/git"
 ln -sf "$(command -v jq)" "$TOOLS/jq"
-BASE_PATH="$TOOLS:$(fm_test_base_path_sans /usr/bin:/bin:/usr/sbin:/sbin herdr)"
+FIXTURE_EXCLUDED_TOOLS=(herdr claude codex opencode pi pi-signed grok kimi omp)
+BASE_PATH="$TOOLS:$(fm_test_base_path_sans /usr/bin:/bin:/usr/sbin:/sbin "${FIXTURE_EXCLUDED_TOOLS[@]}")"
 
 # Real socket-owner holders for the Darwin birth check: a non-platform jq
 # blocked on a fifo this test keeps open, with exactly the marker environment
@@ -81,6 +83,8 @@ new_case() {
   unset CASE_SECOND_LOGIN_SHELL
   unset CASE_ENV_SHELL
   unset CASE_RESOLVE_DSCL
+  unset CASE_BASE_PATH
+  unset CASE_SOCKET
   CASE_N=$((CASE_N + 1))
   CASE_LOGIN_SHELL=${4:-/bin/sh}
   CASE_DIR="$TMP_ROOT/case$CASE_N"
@@ -356,13 +360,13 @@ doctor() {
   DOCTOR_OUT=$(
     HOME="$CASE_HOME" \
     FM_HOME="$CASE_PROJECT_HOME" \
-    PATH="$CASE_HOME/.local/bin:$CASE_BIN:$BASE_PATH" \
+    PATH="$CASE_HOME/.local/bin:$CASE_BIN:${CASE_BASE_PATH:-$BASE_PATH}" \
     FM_FAKE_STATE="$CASE_STATE" \
     FM_FAKE_LAUNCHCTL_LOG="$CASE_LAUNCHCTL_LOG" \
     FM_FAKE_FORBIDDEN_LOG="$CASE_FORBIDDEN_LOG" \
     FM_FAKE_HERDR_RUNNING="$CASE_HERDR_RUNNING" \
     FM_FAKE_HERDR_BIN="$CASE_BIN/herdr" \
-    FM_FAKE_HERDR_SOCKET="$CASE_STATE/herdr.sock" \
+    FM_FAKE_HERDR_SOCKET="${CASE_SOCKET:-$CASE_STATE/herdr.sock}" \
     FM_FAKE_GUARD="$GUARD" \
     FM_FAKE_ROOT="${CASE_ROOT_OVERRIDE:-$ROOT}" \
     FM_FAKE_HOME="$CASE_HOME" \
@@ -1080,6 +1084,126 @@ assert_not_contains "$DOCTOR_OUT" 'fix herdr-server=applied:' "the doctor took o
 assert_absent "$CASE_HOME/.firstmate/remote-herdr-owner" "the doctor claimed an unproven legacy server"
 [ "$(cat "$CASE_HERDR_RUNNING")" = true ] || fail "the doctor changed the legacy server state"
 pass "a legacy service without a provable owner is reported and never taken over"
+
+# --- linux adopts a running server its own remote job started ---------------
+# Off darwin no launch-agent guard records the root, so the server's launch
+# environment is the proof: a remote job runs with FM_REMOTE_JOB_ACTIVE=1 and
+# <root>/bin first on PATH, and a herdr server it starts keeps both.
+
+DOCTOR_ROOT=$(cd "$ROOT" && pwd -P)
+hold FM_REMOTE_JOB_ACTIVE=1 PATH="$DOCTOR_ROOT/bin:/usr/bin:/bin"
+OWN_JOB_HOLDER_PID=$HOLDER_PID
+hold FM_REMOTE_JOB_ACTIVE=1 PATH="$TMP_ROOT/other-root/bin:/usr/bin:/bin"
+OTHER_JOB_HOLDER_PID=$HOLDER_PID
+hold PATH="$DOCTOR_ROOT/bin:/usr/bin:/bin"
+NO_JOB_HOLDER_PID=$HOLDER_PID
+
+new_case Linux with-herdr no-gui
+rm -f "$CASE_HOME/.firstmate/remote-herdr-owner"
+printf 'true\n' > "$CASE_HERDR_RUNNING"
+printf '%s\n' "$OWN_JOB_HOLDER_PID" > "$CASE_STATE/socket-owner"
+doctor
+expect_code 1 "$DOCTOR_RC" "a proven but unrecorded owner was reported ready before its record existed"
+assert_contains "$DOCTOR_OUT" "check herdr-owner=fixable: session fm-remote is proven to belong to $DOCTOR_ROOT" \
+  "the doctor did not prove the Linux server's owner from its launch environment"
+assert_contains "$DOCTOR_OUT" 'check herdr-server=ok: session fm-remote is running' \
+  "a proven Linux owner was still reported as an unprovable server"
+assert_absent "$CASE_HOME/.firstmate/remote-herdr-owner" "a read-only check wrote the owner record"
+doctor --fix
+expect_code 0 "$DOCTOR_RC" "--fix did not record the proven Linux owner"
+assert_contains "$DOCTOR_OUT" "fix herdr-owner=applied: recorded $DOCTOR_ROOT as the owner of session fm-remote" \
+  "the metadata-only Linux adoption was not reported"
+assert_not_contains "$DOCTOR_OUT" 'fix herdr-server=' "Linux adoption started or restarted the server"
+[ "$(cat "$CASE_HOME/.firstmate/remote-herdr-owner")" = "$DOCTOR_ROOT" ] \
+  || fail "the Linux owner record does not name the proven code root"
+[ "$(cat "$CASE_STATE/socket-owner")" = "$OWN_JOB_HOLDER_PID" ] || fail "Linux adoption replaced the running server"
+kill -0 "$OWN_JOB_HOLDER_PID" || fail "Linux adoption stopped the running server"
+[ ! -s "$CASE_LAUNCHCTL_LOG" ] || fail "the Linux adoption invoked launchctl"
+doctor
+expect_code 0 "$DOCTOR_RC" "the plain check did not pass once the Linux owner was recorded"
+pass "linux records the owner of a running server its own remote job started, without restarting it"
+
+new_case Linux with-herdr no-gui
+rm -f "$CASE_HOME/.firstmate/remote-herdr-owner"
+printf 'true\n' > "$CASE_HERDR_RUNNING"
+printf '%s\n' "$OWN_JOB_HOLDER_PID" > "$CASE_STATE/socket-owner"
+doctor --fix --automatic
+expect_code 0 "$DOCTOR_RC" "automatic readiness did not record the proven Linux owner"
+[ "$(cat "$CASE_HOME/.firstmate/remote-herdr-owner")" = "$DOCTOR_ROOT" ] \
+  || fail "automatic readiness did not write the Linux owner record"
+assert_not_contains "$DOCTOR_OUT" 'fix herdr-server=' "automatic readiness touched the running Linux server"
+pass "automatic readiness records a proven Linux owner without touching the server"
+
+new_case Linux with-herdr no-gui
+rm -f "$CASE_HOME/.firstmate/remote-herdr-owner"
+printf 'true\n' > "$CASE_HERDR_RUNNING"
+printf '%s\n' "$OTHER_JOB_HOLDER_PID" > "$CASE_STATE/socket-owner"
+doctor --fix
+expect_code 1 "$DOCTOR_RC" "a server another code root started was accepted"
+assert_contains "$DOCTOR_OUT" "check herdr-server=human: session fm-remote is running without an owner record and its server (pid $OTHER_JOB_HOLDER_PID) was started by code root $TMP_ROOT/other-root" \
+  "the doctor did not name the code root that started the server"
+assert_contains "$DOCTOR_OUT" "action: herdr-server: run 'fm-remote-doctor.sh --fix' through code root $TMP_ROOT/other-root" \
+  "the doctor did not route the fix to the owning code root"
+assert_absent "$CASE_HOME/.firstmate/remote-herdr-owner" "the doctor claimed a server another code root started"
+assert_not_contains "$DOCTOR_OUT" 'fix herdr-' "the doctor acted on another code root's server"
+pass "linux never claims a running server another code root started"
+
+new_case Linux with-herdr no-gui
+rm -f "$CASE_HOME/.firstmate/remote-herdr-owner"
+printf 'true\n' > "$CASE_HERDR_RUNNING"
+printf '%s\n' "$NO_JOB_HOLDER_PID" > "$CASE_STATE/socket-owner"
+doctor --fix
+expect_code 1 "$DOCTOR_RC" "a server with only a matching PATH was accepted as proven"
+assert_contains "$DOCTOR_OUT" 'owner cannot be proven' "a server outside a remote job was not reported unprovable"
+assert_absent "$CASE_HOME/.firstmate/remote-herdr-owner" "the doctor claimed a server no remote job started"
+pass "linux requires the remote-job marker, not just a matching PATH"
+
+# darwin keeps only its launch-agent guard and Aqua-birth proofs.
+new_case Darwin with-herdr gui
+rm -f "$CASE_HOME/.firstmate/remote-herdr-owner"
+printf 'true\n' > "$CASE_HERDR_RUNNING"
+printf '%s\n' "$OWN_JOB_HOLDER_PID" > "$CASE_STATE/socket-owner"
+doctor --fix
+expect_code 1 "$DOCTOR_RC" "darwin accepted a launch-environment owner proof"
+assert_contains "$DOCTOR_OUT" 'owner cannot be proven' "darwin changed its unproven-owner verdict"
+assert_absent "$CASE_HOME/.firstmate/remote-herdr-owner" "darwin recorded an owner from a launch environment"
+grep -E -- '^(bootout|bootstrap|kickstart) ' "$CASE_LAUNCHCTL_LOG" > "$CASE_LAUNCHCTL_LOG.control" || true
+assert_no_grep "$LABEL" "$CASE_LAUNCHCTL_LOG.control" "darwin controlled an unproven legacy service"
+pass "darwin does not adopt an owner from a server's launch environment"
+
+# --- a linux host without lsof finds the socket owner through /proc ---------
+
+if [ -r /proc/net/unix ] && [ -d /proc/self/fd ]; then
+  PROC_SOCKET_DIR=$(fm_test_tmproot fm-hs)
+  PROC_SOCKET="$PROC_SOCKET_DIR/h.sock"
+  ln -s "$(command -v python3)" "$PROC_SOCKET_DIR/herdr"
+  env -i FM_REMOTE_JOB_ACTIVE=1 PATH="$DOCTOR_ROOT/bin:/usr/bin:/bin" \
+    "$PROC_SOCKET_DIR/herdr" -c 'import socket, sys, time
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen(1)
+time.sleep(600)' "$PROC_SOCKET" &
+  PROC_HOLDER_PID=$!
+  HOLDER_PIDS+=("$PROC_HOLDER_PID")
+  for _ in $(seq 1 100); do [ -S "$PROC_SOCKET" ] && break; /bin/sleep 0.05; done
+  [ -S "$PROC_SOCKET" ] || fail "the /proc socket holder did not bind"
+  [ "$(cat "/proc/$PROC_HOLDER_PID/comm")" = herdr ] || fail "the /proc socket holder is not named herdr"
+  new_case Linux with-herdr no-gui
+  rm -f "$CASE_BIN/lsof" "$CASE_HOME/.firstmate/remote-herdr-owner"
+  CASE_BASE_PATH="$TOOLS:$(fm_test_base_path_sans /usr/bin:/bin:/usr/sbin:/sbin "${FIXTURE_EXCLUDED_TOOLS[@]}" lsof)"
+  CASE_SOCKET=$PROC_SOCKET
+  printf 'true\n' > "$CASE_HERDR_RUNNING"
+  doctor
+  assert_not_contains "$DOCTOR_OUT" 'neither lsof nor /proc/net/unix' "the /proc fallback did not run without lsof"
+  assert_contains "$DOCTOR_OUT" "check herdr-owner=fixable: session fm-remote is proven to belong to $DOCTOR_ROOT" \
+    "the /proc fallback did not find the herdr process holding the socket"
+  doctor --fix
+  expect_code 0 "$DOCTOR_RC" "--fix did not record the owner proven through /proc"
+  kill -0 "$PROC_HOLDER_PID" || fail "the /proc-proven server was stopped"
+  pass "without lsof, linux proves the socket owner through /proc"
+else
+  echo "skip: /proc/net/unix is unavailable, so the lsof-free Linux path cannot run here"
+fi
 
 # --- linux has no launch agent, and --fix starts the server directly ---------
 
