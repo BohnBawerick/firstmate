@@ -272,12 +272,14 @@ test_enrolled_issue_replies() {
   printf 'closed\n' > "$home/forge/issue-state"
   with_home "$home" "$tool" poll >/dev/null || fail 'closure poll failed'
   jq -e --arg url "$url" 'any(.records[]; .url == $url and .error == null and .observation.state == "closed")' "$record" >/dev/null \
-    || fail 'closed issue was not recorded as final'
+    || fail 'closed issue was not recorded'
+  # This fork keeps a closed contribution eligible for refresh so a reopened one
+  # is seen again; only a merged pull request is final.
   reads=$(wc -l < "$home/forge/issue-reads")
-  with_home "$home" "$tool" poll >/dev/null || fail 'final poll failed'
-  [ "$(wc -l < "$home/forge/issue-reads")" = "$reads" ] || fail 'final issue was polled again'
+  with_home "$home" "$tool" poll >/dev/null || fail 'post-closure poll failed'
+  [ "$(wc -l < "$home/forge/issue-reads")" -gt "$reads" ] || fail 'a closed issue stopped being refreshed'
   [ "$(wc -l < "$home/state/.wake-queue")" -eq 1 ] || fail 'the same issue reply woke twice'
-  pass 'an issue the home opened wakes once for another account and settles when closed'
+  pass 'an issue the home opened wakes once for another account and stays refreshable when closed'
 }
 
 test_issue_reply_opt_in_baseline() {

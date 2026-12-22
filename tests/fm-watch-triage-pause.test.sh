@@ -69,25 +69,35 @@ test_pause_cadence_default_keeps_liveness_gate() {
           [ "$(cat "$state/.stale-$key" 2>/dev/null)" = "$(hash_text "$(cat "$capture_file")")" ] \
             || fail "$settings/$cached: default changing-pane handling lost its stale suppressor"
           [ ! -s "$out" ] && [ ! -s "$state/.wake-queue" ] || fail "$settings/$cached: default changing pane emitted a wake"
+        elif [ "$cached" = cached ]; then
+          # This fork admits a live declared wait once: a key whose declaration
+          # was already admitted keeps the bounded cadence without a fresh
+          # liveness read, so it wakes nothing (bin/fm-watch.sh pause_state_class).
+          wait_poll_cycle "$state" "$pid" || { reap "$pid"; fail "$settings/$command/$cached: an admitted live wait surfaced: $(cat "$out")"; }
+          reap "$pid"
+          [ ! -s "$out" ] && [ ! -s "$state/.wake-queue" ] || fail "$settings/$command/$cached: an admitted live wait emitted a wake"
+          [ -e "$state/.paused-$key" ] || fail "$settings/$command/$cached: an admitted live wait lost its admission"
+          ack_stopped_cycle "$state" || fail "could not acknowledge the admitted live wait test stop"
         else
           wait_for_exit "$pid" 100 || { reap "$pid"; fail "$settings/$command/$cached: default live or unknown wait did not surface"; }
           grep -Fx "stale: $window" "$out" >/dev/null || fail "$settings/$command/$cached: default first-sight wording changed"
-          # First sight writes a cache for either policy; the next classification
-          # must still apply the default liveness gate rather than trust that cache.
-          if [ "$cached" = fresh ]; then rm -f "$state/.paused-rechecked-$key"; fi
+          # The first sight is the one surface the liveness gate owes a live
+          # declared wait; it admits the declaration, so the next classification
+          # trusts the affirmative paused state and records its recheck cache.
+          rm -f "$state/.paused-rechecked-$key"
           class=$(PATH="$fakebin:$PATH" FM_CONFIG_OVERRIDE="$dir/config" FM_STATE_OVERRIDE="$state" \
             FM_FAKE_TMUX_WINDOW="$window" FM_FAKE_TMUX_CAPTURE="$capture_file" \
             FM_FAKE_TMUX_CURRENT_COMMAND="$command" FM_CREW_STATE_BIN="$fakebin/fm-crew-state.sh" \
             FM_FAKE_CREW_STATE='state: paused · source: status-log · waiting' \
             bash -c '. "$1"; pause_state_class "$2" default' _ "$WATCH" "$window")
-          [ "$class" = none ] || fail "$settings/$command/$cached: default liveness gate returned $class"
-          [ ! -e "$state/.paused-rechecked-$key" ] || fail "$settings/$command/$cached: default liveness gate retained its recheck cache"
+          [ "$class" = paused ] || fail "$settings/$command/$cached: the first sight did not admit the live declared wait (got $class)"
+          [ -e "$state/.paused-rechecked-$key" ] || fail "$settings/$command/$cached: the admitted wait did not record its recheck cache"
         fi
         [ ! -e "$state/.stale-since-$key" ] || fail "$settings/$command/$cached: default declared wait started a wedge timer"
       done
     done
   done
-  pass "without pause-cadence, new and existing homes retain both liveness gates and main's first-sight output"
+  pass "without pause-cadence, new and existing homes keep the first-sight liveness gate and its output, then hold an admitted live wait on the bounded cadence"
 }
 
 # --- non-terminal stale, crew NOT provably working: surfaced immediately ------

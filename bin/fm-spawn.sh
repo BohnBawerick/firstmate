@@ -4006,9 +4006,9 @@ relaunch_claude_resume_args() {  # <harness> <backend> <prior-harness> <prior-se
 # effort: a worker that has not written its file within the wait leaves the
 # record as it was, and a later relaunch then starts fresh.
 record_claude_session_id() {  # <target> <worktree> <meta-file>
-  local target=$1 wt=$2 meta=$3 root attempt pids id=
+  local target=$1 wt=$2 meta=$3 root pids id=
   root=$(claude_config_root)
-  for attempt in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     pids=$(fm_backend_rex_live_pids "$target" | jq -r '.[]' 2>/dev/null) || pids=
     # shellcheck disable=SC2086
     id=$(fm_control_claude_session_id "$root" "$wt" $pids) && break

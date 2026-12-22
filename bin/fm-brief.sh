@@ -537,9 +537,9 @@ fi
 BUILD_HOST=
 BUILD_COMMANDS=
 if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
-  case "${POS[1]}" in
+  case "${POS[1]:-}" in
     ''|.|..|*/*|*$'\n'*) BUILD_OFFLOAD_FILE= ;;
-    *) BUILD_OFFLOAD_FILE="$CONFIG/build-offload/${POS[1]}" ;;
+    *) BUILD_OFFLOAD_FILE="$CONFIG/build-offload/${POS[1]:-}" ;;
   esac
   if [ -n "$BUILD_OFFLOAD_FILE" ] && { [ -e "$BUILD_OFFLOAD_FILE" ] || [ -L "$BUILD_OFFLOAD_FILE" ]; }; then
     { [ -f "$BUILD_OFFLOAD_FILE" ] && [ ! -L "$BUILD_OFFLOAD_FILE" ] &&

@@ -822,7 +822,7 @@ test_codex_account_list_refusals() {
   assert_refused_before_launch "$id-out" "$out" "config/codex-accounts pins Codex workers to $CASE/signed-out, which is not signed in"
   out=$(spawn_ship "$id-raw" --account "$CASE/first" --harness "CODEX_HOME=$CASE/ambient-codex codex"); rc=$?
   expect_code 1 "$rc" "a raw command overriding the chosen Codex home must refuse"
-  assert_refused_before_launch "$id-raw" "$out" "the raw launch command sets CODEX_HOME"
+  assert_refused_before_launch "$id-raw" "$out" "raw launch commands are unsupported"
   out=$(spawn_ship "$id-claude" --harness claude --account "$CASE/first"); rc=$?
   expect_code 1 "$rc" "a Codex list must not answer a Claude --account"
   assert_refused_before_launch "$id-claude" "$out" "needs config/claude-accounts, which this home does not declare"

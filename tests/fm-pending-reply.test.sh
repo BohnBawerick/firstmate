@@ -2502,11 +2502,11 @@ test_child_results_are_off_by_default() {
       || fail "default helper output changed ($setting): $out"
     FM_HOME="$mate" "$REPORT" --doc "done" "$corr" data/report.md answered || fail "default document helper failed"
     out=$(tail -1 "$state/kid.status" | sed -E 's/ \[at=[0-9]+\]//')
-    [ "$out" = "done [corr=$corr]: answered (data/report.md via-helper)" ] \
+    [ "$out" = "done [corr=$corr]: answered (report=data/report.md via-helper)" ] \
       || fail "default document output changed ($setting): $out"
     FM_HOME="$mate" "$REPORT" --doc "done" "$corr" data/report.md || fail "default bare document helper failed"
     out=$(tail -1 "$state/kid.status" | sed -E 's/ \[at=[0-9]+\]//')
-    [ "$out" = "done [corr=$corr]: data/report.md (via-helper)" ] \
+    [ "$out" = "done [corr=$corr]: report=data/report.md (via-helper)" ] \
       || fail "default bare document output changed ($setting): $out"
     fm_pending_reply_try_resolve "$state" "$corr" || fail "default reply did not resolve"
     assert_no_grep 'reply_child_' "$rec" "default resolution added child fields ($setting)"
@@ -2571,13 +2571,16 @@ test_new_id_falls_back_without_openssl() {
   printf '%s' "$out" | grep -qE '^[0-9a-f]{16}$' \
     || fail "the shasum-only fallback must yield 16 lowercase hex chars, got '$out'"
 
-  # Neither tool: no id is produced, and that is a clean empty result rather
-  # than an unbound-variable failure of the unset locals.
+  # Neither tool: no id is produced. This fork refuses and names the missing
+  # hasher rather than returning an empty id, and never trips on unset locals.
   fb="$root/neither"
   mkdir -p "$fb"
-  out=$(PATH="$fb:$base" fm_pending_reply_new_id); rc=$?
-  [ "$rc" -eq 0 ] || fail "the no-hasher case must not fail, got exit $rc"
+  out=$(PATH="$fb:$base" fm_pending_reply_new_id 2>"$root/neither.err"); rc=$?
+  [ "$rc" -ne 0 ] || fail "the no-hasher case must refuse"
   [ -z "$out" ] || fail "the no-hasher case must print nothing, got '$out'"
+  grep -Fq 'no SHA-256 hasher available' "$root/neither.err" \
+    || fail "the no-hasher refusal must name the missing hasher: $(cat "$root/neither.err")"
+  grep -Fq 'unbound variable' "$root/neither.err" && fail "the no-hasher case tripped on an unset local"
 
   pass "the correlation id falls back to an available hasher without openssl"
 }

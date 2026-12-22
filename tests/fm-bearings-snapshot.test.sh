@@ -926,6 +926,9 @@ EOF
   record_claude_state "$mate/state" "done" idle
   record_claude_state "$mate/state" failed idle
   printf 'done: PR https://github.com/o/r/pull/9\n' > "$mate/state/done.status"
+  # A done whose PR is still open awaits landing; only a landed one is inconsistent in flight.
+  printf 'fm-pr-poll-merge-notified-v1\ngithub\ngithub.com\no/r\n9\n' > "$mate/state/done.pr-poll-merge-notified"
+  chmod 600 "$mate/state/done.pr-poll-merge-notified"
   printf 'failed: stopped\n' > "$mate/state/failed.status"
   rm "$mate/state/parked.meta" "$mate/state/parked.status"
   refresh_local_secondmate_ledgers "$home"

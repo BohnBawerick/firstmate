@@ -455,7 +455,7 @@ try:
     assert requests, 'the model fixture received no request'
     first = requests[0].replace('\\n', '\n')
     # The lock line proves the digest itself ran rather than a stand-down.
-    assert 'lock acquired: harness pid' in first, 'the SessionStart digest did not reach model context'
+    assert 'lock acquired: THIS session holds the fleet lock (harness pid' in first, 'the SessionStart digest did not reach model context'
     harness = [line.strip() for line in first.splitlines() if 'primary harness:' in line][:1]
     assert 'primary harness: codex' in first, f'the digest did not detect the installed Codex: {harness}'
     assert 'Mode: Codex foreground checkpoint.' in first, "the digest did not render Codex's protocol"

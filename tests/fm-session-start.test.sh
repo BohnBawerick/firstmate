@@ -2653,7 +2653,7 @@ EOF
     FM_TEST_HOOK="$hook" "$codex" -c \
     'printf "%s" "{\"hook_event_name\":\"SessionStart\",\"source\":\"startup\"}" | bash -c "$FM_TEST_HOOK"')
 
-  assert_contains "$out" "lock acquired: harness pid" \
+  assert_contains "$out" "lock acquired: THIS session holds the fleet lock (harness pid" \
     "the Codex hook chain did not take the session lock, so the case never reached the digest"
   assert_contains "$out" "primary harness: codex" \
     "the digest under the real Codex SessionStart hook chain did not detect the Codex primary"

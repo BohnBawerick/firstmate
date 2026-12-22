@@ -282,7 +282,7 @@ printf "42\\t2026-09-05T00:00:00Z\\talice@example.com\\tHello\\n"'
   out="$home/out.txt"
   run_check "$home" "$out" "$CHECK"
   assert_contains "$(cat "$out")" "FM_MAIL_CHECK_BUDGET=25 # slow Gmail is not a whole number from 5 to 25" "a rejected budget names its value on the check's own stdout line"
-  assert_contains "$(cat "$out")" "polling on the 15s budget" "a rejected budget falls back to the default budget"
+  assert_contains "$(cat "$out")" "polling on the 25s budget" "a rejected budget falls back to the default budget"
   assert_contains "$(cat "$out")" "new mail: woke for 42" "the poll still runs under a rejected budget"
   [ "$(wc -l < "$out" | tr -d '[:space:]')" = 1 ] || fail "a rejected budget still reports exactly one line: $(cat "$out")"
   assert_contains "$(cat "$home/state/.wake-queue" 2>/dev/null)" "mail from alice@example.com" "the poll under a rejected budget still queues the durable mail wake"

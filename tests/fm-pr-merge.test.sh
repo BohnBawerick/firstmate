@@ -6141,8 +6141,8 @@ test_batch_promotes_overlapping_edits_after_squash() {
     member=$(git -C "$project" rev-parse HEAD)
     fm_write_meta "$case_dir/state/one.meta" \
       "kind=ship" "mode=local-only" "project=$project" "branch=fm/one" "local_done_head=$member"
-    batch enqueue one "$member" && batch run > "$case_dir/out" ||
-      fail "could not publish the lower batch"
+    batch enqueue one "$member" || fail "could not enqueue the lower batch"
+    batch run > "$case_dir/out" || fail "could not publish the lower batch"
     batch status > "$case_dir/ledger" || fail "could not read the batch ledger"
     lower=$(jq -er '.batches[0].published' "$case_dir/ledger")
 
@@ -6152,8 +6152,8 @@ test_batch_promotes_overlapping_edits_after_squash() {
     member=$(git -C "$project" rev-parse HEAD)
     fm_write_meta "$case_dir/state/two.meta" \
       "kind=ship" "mode=local-only" "project=$project" "branch=fm/two" "local_done_head=$member"
-    batch enqueue two "$member" && batch run > "$case_dir/out" ||
-      fail "could not publish the upper batch"
+    batch enqueue two "$member" || fail "could not enqueue the upper batch"
+    batch run > "$case_dir/out" || fail "could not publish the upper batch"
     batch status > "$case_dir/ledger" || fail "could not read the batch ledger"
     upper=$(jq -er '.batches[1].published' "$case_dir/ledger")
 
