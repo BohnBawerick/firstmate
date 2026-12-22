@@ -562,6 +562,7 @@ async function ensureArm(paths, sessionID, client, predecessorArmPid = "", inclu
 }
 
 export const FmPrimaryWatchArm = async ({ client, directory, worktree }) => {
+  if (process.env.FM_TASK_ID) return {};
   const root = worktree ? resolvePath(worktree) : await resolveRoot(directory);
   const paths = effectivePaths(root);
   globalThis[COORDINATOR_KEY] = {
@@ -599,6 +600,7 @@ export default {
   id: "fm.primary.watch-arm",
   server: FmPrimaryWatchArm,
   setup(ctx) {
+    if (process.env.FM_TASK_ID) return;
     installWatchArm(ctx);
   },
 };

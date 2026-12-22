@@ -1,9 +1,17 @@
 #!/usr/bin/env bash
 # OpenCode busy plugin generator shared by spawn and the live adapter guard.
 # fm_opencode_write_busy_plugin <destination> <major> <code-root> <state-dir>
-# <id> <generation> <turnend> <notify:true|false>
+# <id> <generation> <turnend> <notify:true|false> [<turnend-hook-js>]
+# A non-empty <turnend-hook-js> is a JSON string literal holding the shell
+# command the plugin runs at turn end (spawn passes the watcher-doorbell
+# command); without it the plugin only touches <turnend>.
 fm_opencode_write_busy_plugin() {
-  local destination=$1 OPENCODE_MAJOR=$2 FM_ROOT=$3 STATE_REAL=$4 ID=$5 BUSY_GEN=$6 TURNEND=$7 busy_notify_turnend=$8
+  local destination=$1 OPENCODE_MAJOR=$2 FM_ROOT=$3 STATE_REAL=$4 ID=$5 BUSY_GEN=$6 TURNEND=$7 busy_notify_turnend=$8 turnend_exec
+  if [ -n "${9:-}" ]; then
+    turnend_exec="execFile(\"/bin/sh\", [\"-c\", $9], () => resolve());"
+  else
+    turnend_exec="execFile(\"touch\", [\"$TURNEND\"], () => resolve());"
+  fi
     if [ "$OPENCODE_MAJOR" -ge 2 ]; then
       cat >"$destination" <<EOF
 // Firstmate semantic busy-state events + turn-end notification; written by
@@ -31,7 +39,7 @@ const busyEvent = (state, event, turnEnded = false) =>
   });
 const touchTurnEnded = () =>
   new Promise((resolve) => {
-    execFile("touch", ["$TURNEND"], () => resolve());
+    $turnend_exec
   });
 const eventType = (event) => event && (event.type || event.name) || "";
 const eventProperties = (event) => event && (event.properties || event.data) || {};
@@ -181,7 +189,7 @@ export const FmBusyState = async () => {
       }
       if (notifyTurnEnd) {
         await new Promise((resolve) => {
-          execFile("touch", ["$TURNEND"], () => resolve());
+          $turnend_exec
         });
       }
     }
